@@ -17,11 +17,29 @@ def get_sandbox() -> Sandbox:
     return Sandbox()
 
 
-def api_key() -> str | None:
+def _secret_names() -> list[str]:
     try:
-        return os.getenv("ANTHROPIC_API_KEY") or st.secrets.get("ANTHROPIC_API_KEY")
-    except Exception:  # no secrets file
+        return [str(k) for k in st.secrets.keys()]  # names only, never values
+    except Exception:  # no secrets configured
+        return []
+
+
+def api_key() -> str | None:
+    """Look in the environment, then top-level secrets, then one level of [sections] (a common paste mistake)."""
+    if os.getenv("ANTHROPIC_API_KEY"):
         return os.getenv("ANTHROPIC_API_KEY")
+    try:
+        for k in st.secrets.keys():
+            v = st.secrets[k]
+            if str(k).upper() == "ANTHROPIC_API_KEY" and isinstance(v, str) and v.strip():
+                return v.strip()
+            if hasattr(v, "keys"):
+                for k2 in v.keys():
+                    if str(k2).upper() == "ANTHROPIC_API_KEY" and str(v[k2]).strip():
+                        return str(v[k2]).strip()
+    except Exception:
+        pass
+    return None
 
 
 sb = get_sandbox()
@@ -33,7 +51,9 @@ with st.sidebar:
     mode = st.radio("Mode", ["Live agent", "Recorded demo"] if key else ["Recorded demo"],
                     help="Recorded demo replays a scripted model through the real agent loop and sandbox: no API call, no key.")
     if not key:
-        st.info("No API key found, so only the recorded demo is available. Set ANTHROPIC_API_KEY to enable the live agent.")
+        st.info("No API key found, so only the recorded demo is available. Add ANTHROPIC_API_KEY in the app's Secrets (or as an environment variable) to enable the live agent.")
+        names = _secret_names()
+        st.caption("Secret names this app can see: " + (", ".join(names) if names else "none") + " (values are never shown).")
     with st.expander("Database schema"):
         st.code(sb.schema_text(), language="text")
     st.caption("Synthetic e-commerce data (400 customers, 6,000 orders). Not real customer data.")
@@ -55,7 +75,7 @@ go = st.button("Run agent", type="primary", disabled=not question.strip())
 if go and mode == "Live agent" and st.session_state.asked >= MAX_Q_PER_SESSION:
     st.warning("Session question limit reached. This keeps the public demo affordable; please reload or run it locally.")
 elif go:
-    llm = demo_llm() if mode == "Recorded demo" else AnthropicLLM()
+    llm = demo_llm() if mode == "Recorded demo" else AnthropicLLM(client=__import__("anthropic").Anthropic(api_key=key))
     st.session_state.asked += mode == "Live agent"
     if mode == "Recorded demo":
         st.caption("🎬 Recorded demo: the SQL below was scripted by hand, but it runs through the real agent loop, guard and database.")

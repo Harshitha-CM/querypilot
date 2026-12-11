@@ -1,0 +1,6 @@
+duckdb>=1.0
+sqlglot>=25
+pandas>=2.0
+streamlit>=1.35
+anthropic>=0.40
+pytest>=8.0
